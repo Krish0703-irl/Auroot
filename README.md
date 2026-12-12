@@ -6,13 +6,14 @@
 
 <p align="center">
   <b>Listen together.</b> Play your computer's sound on several headphones at once, perfectly in time.<br>
-  Bluetooth, USB-C and wired, in any mix, on Linux.
+  Bluetooth, USB-C and wired, in any mix, on Linux and Windows.
 </p>
 
 <p align="center">
   <a href="https://github.com/Krish0703-irl/Auroot/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Krish0703-irl/Auroot?color=C4663A&label=release"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-6C8C6F"></a>
   <img alt="Linux with PipeWire" src="https://img.shields.io/badge/linux-PipeWire-1E1C19">
+  <img alt="Windows 10 and 11 (preview)" src="https://img.shields.io/badge/windows-preview-69645B">
   <img alt="GTK 4" src="https://img.shields.io/badge/GTK-4-69645B">
 </p>
 
@@ -24,7 +25,7 @@
 
 ## Why Auroot?
 
-Linux plays sound through **one output at a time**. Want to watch a film with a friend, each
+Your computer plays sound through **one output at a time**. Want to watch a film with a friend, each
 on your own headphones? The usual workarounds (combine-sinks, patchbays, config files)
 take setup, break whenever a headphone reconnects, and ignore Bluetooth lag, so one pair
 always sounds a little behind the other.
@@ -62,6 +63,8 @@ Everything else (routing, timing, reconnecting) happens automatically.
 
 ## Install
 
+### Linux
+
 **Requirements:** a Linux desktop with **PipeWire** (Ubuntu 22.10+, Fedora 34+ and most
 current distributions), **BlueZ** for Bluetooth, and Python 3 with GTK 4:
 
@@ -83,6 +86,27 @@ Open **Auroot** from your app menu, or run `auroot`.
 - **Uninstall:** `./install.sh --uninstall` (your settings in `~/.config/auroot.json` are kept).
 
 Nothing is installed system-wide and no root access is needed; the fonts ship inside the app.
+
+### Windows (preview)
+
+Windows has no built-in way to combine outputs, so Auroot uses
+**[VB-CABLE](https://vb-audio.com/Cable/)**, a free virtual audio cable, to collect your
+computer's sound.
+
+1. Install VB-CABLE (run `VBCABLE_Setup_x64.exe` as administrator → **Install Driver**),
+   then restart your PC.
+2. Download **Auroot-windows-x64.zip** from the
+   [latest release](https://github.com/Krish0703-irl/Auroot/releases/latest) and extract it.
+3. Double-click **Auroot.exe**. If Windows warns about an unknown app, choose
+   **More info → Run anyway**.
+
+While you listen, Auroot makes *CABLE Input* the default output and plays it on every
+selected headphone; Stop Listening puts your previous output back (even after a crash,
+the next start restores it). Settings live in `%APPDATA%\Auroot\auroot.json`.
+
+Windows differences: Bluetooth delay isn't reported by Windows, so Auto sync uses a
+typical value (fine-tune it in Settings), and Bluetooth connect/disconnect stays in
+Windows Settings.
 
 ## How to use
 
@@ -126,19 +150,25 @@ slightly early, open **Settings** (the fader icon, top right) and nudge its dela
  Bluetooth  USB-C            Wired
 ```
 
-Every two seconds Auroot re-reads the PipeWire graph and repairs anything missing.
+On Linux the virtual output is a PipeWire null sink with one loopback per headphone. On
+Windows it is VB-CABLE, captured once and played to each headphone through its own
+WASAPI stream and delay buffer. Every two seconds Auroot re-reads the devices and repairs
+anything missing.
 All helper processes are tied to the app, so nothing outlives it. Full details are in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Project layout
 
 ```
-bin/auroot             launcher
-auroot/engine.py       audio engine: sessions, routing, sync, repair, status
+bin/auroot             launcher (Linux); python -m auroot works everywhere
+auroot/core.py         shared engine logic: selection, settings, sync maths, status
+auroot/engine.py       Linux engine: PipeWire virtual output + loopbacks
 auroot/pipewire.py     read-only view of the PipeWire graph
+auroot/windows/        Windows engine: VB-CABLE capture, WASAPI outputs, delay buffers
 auroot/config.py       settings (~/.config/auroot.json)
 auroot/ui/             GTK 4 interface: window, components, icons, theme
-assets/                app icons (hicolor theme) and bundled fonts
+assets/                app icons (hicolor theme, .ico) and bundled fonts
+packaging/windows/     Windows build (PyInstaller) and its readme
 docs/                  architecture notes and screenshots
 tests/                 unit tests (no audio hardware needed)
 ```
@@ -157,7 +187,7 @@ and a codec picker with a dropout-proof safe mode. See [ROADMAP.md](ROADMAP.md) 
 
 ## Known limits
 
-- Linux with PipeWire only (no Windows or macOS).
+- Linux with PipeWire, and Windows 10/11 with VB-CABLE (preview). No macOS yet.
 - Sync uses the delay each headphone reports. It is close, and the delay slider covers the rest.
 - Many Bluetooth headphones on one radio plus busy Wi-Fi can still cause dropouts.
 - A Bluetooth link that is "connected but silent" looks normal to the computer, so it

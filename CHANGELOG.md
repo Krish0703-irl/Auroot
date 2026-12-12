@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Windows version (preview)**: Auroot runs on Windows 10/11. It uses the free VB-CABLE
+  virtual cable to collect your computer's sound and plays it to each headphone through
+  its own WASAPI stream and delay buffer (with clock-drift correction). Your previous
+  default output is restored on stop, and on the next start after a crash. Built and
+  smoke-tested automatically on Windows by GitHub Actions; download
+  `Auroot-windows-x64.zip`.
+- Shared engine logic moved to `auroot/core.py`; the interface hides actions a platform
+  can't do (Bluetooth connect/disconnect on Windows) and explains missing VB-CABLE.
+
 - **App icon everywhere**: a full icon set (16–512 px and SVG) is installed into your icon
   theme, and the app now uses the ID `io.github.krish0703_irl.Auroot`, so the menu, dock,
   app switcher and window all show Auroot's icon instead of a generic one.

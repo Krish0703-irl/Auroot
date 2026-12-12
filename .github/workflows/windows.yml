@@ -47,6 +47,9 @@ jobs:
           pip install --force-reinstall (Resolve-Path C:\gtk\wheels\pycairo*.whl)
           pip install --force-reinstall (Resolve-Path C:\gtk\wheels\PyGObject*.whl)
           pip install -r packaging/windows/requirements.txt pyinstaller
+          # Python 3.8+ ignores PATH when loading DLLs; let PyGObject find GTK's.
+          $site = python -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"
+          'import os; os.add_dll_directory(r"C:\gtk\bin")' | Out-File -FilePath "$site\gtk_dlls.pth" -Encoding ascii
 
       - name: Unit tests
         run: python -m unittest discover -s tests -v

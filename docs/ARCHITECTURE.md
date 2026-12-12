@@ -89,3 +89,38 @@ with Cairo in the current text colour, so they follow the theme.
 ## Dependencies
 `python3-gi-cairo` (pycairo) for the icon set, and GTK ≥ 4.16 / Pango ≥ 1.56
 for CSS variables and bundled fonts. Unchanged: PipeWire, WirePlumber, BlueZ, PyGObject.
+
+## Platforms
+`auroot/platform.py` picks the engine: `engine.Engine` (PipeWire) on Linux,
+`windows.engine.WindowsEngine` on Windows. Both subclass `core.BaseEngine`, which holds
+everything platform-neutral: selection, remembered devices, settings, Auto sync maths,
+repair counting and sync status. Each engine declares what it can do (`CAN_CONNECT`,
+`CAN_DISCONNECT`, `CAN_RESTART`) and can report a `setup_problem()` the interface shows.
+
+## Windows engine
+```
+ apps ──► CABLE Input (made default) ──► CABLE Output (capture, 48 kHz, 10 ms blocks)
+                                              │
+                         ┌────────────────────┼────────────────────┐
+                         ▼                    ▼                    ▼
+                    DelayLine A          DelayLine B          DelayLine C
+                         ▼                    ▼                    ▼
+                 WASAPI stream A      WASAPI stream B      WASAPI stream C
+```
+- **Devices** (`windows/wasapi.py`, `windows/devices.py`): Core Audio endpoints with their
+  enumerator (BTHENUM = Bluetooth, USB, HDAUDIO…) and form factor. Bluetooth hands-free
+  endpoints, speakers, HDMI/DisplayPort, S/PDIF and VB-CABLE itself are excluded.
+- **Default output**: switched to VB-CABLE through `IPolicyConfig` (what Windows' Sound
+  panel uses). The previous default is saved in the settings file first, so a crash is
+  undone on the next start.
+- **Routing** (`windows/router.py`): one `sounddevice` input on *CABLE Output*; its callback
+  writes each block into every headphone's `DelayLine`; one output stream per headphone
+  reads its line. A newly connected headphone triggers a PortAudio rescan.
+- **DelayLine** (`windows/delayline.py`): ring buffer holding delay + 40 ms cushion.
+  Delay changes apply instantly; clock drift is corrected by skipping or repeating single
+  frames once the fill strays 10 ms; large errors snap back at once.
+- **Latency**: Windows reports none for Bluetooth, so Auto sync assumes 180 ms and shows
+  "sync estimated".
+- **Build**: `.github/workflows/windows.yml` installs GTK 4 + PyGObject from gvsbuild,
+  runs the unit tests and a smoke test of the source and the PyInstaller build, and
+  uploads `Auroot-windows-x64.zip` (attached to releases for `v*` tags).
