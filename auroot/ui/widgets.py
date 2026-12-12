@@ -335,6 +335,7 @@ class DelayRow(Gtk.Box):
                                    else "WIRED · ≈0 MS")
         if self.timer is None:  # don't fight the user while they drag
             self.scale.set_value(self.win.engine.delay_for(self.key))
+        self.value.set_text(f"{int(self.scale.get_value())} ms")
 
     def on_user_change(self, _scale, _scroll, _value):
         # Apply after the slider settles; changing a delay briefly restarts that headphone.
