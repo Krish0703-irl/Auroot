@@ -1,6 +1,6 @@
 # Auroot roadmap
 
-Goal: the best way on Linux to listen on several headphones at once: any brand, wireless
+Goal: the best way on Windows and Linux to listen on several headphones at once: any brand, wireless
 or wired, in sync, with no setup.
 
 Status legend: ✅ done · 🔜 next · 💡 planned
@@ -50,7 +50,7 @@ Status legend: ✅ done · 🔜 next · 💡 planned
 - 💡 **Packaging**: Flatpak (Flathub), .deb or Snap
 - 💡 **First-run guide**
 - 💡 **Open source on GitHub** with a demo video
-- 💡 **Wider support**: PulseAudio systems, Fedora and other distributions
+- 💡 **Wider support**: macOS, PulseAudio-only Linux systems, ARM Windows
 
 ## Suggested order
 1. Mic-based sync calibration
