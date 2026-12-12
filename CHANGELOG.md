@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1 — Bluetooth and default-output fixes
 
 ### Fixed (Linux)
 - **Bluetooth headphones going silent after a while.** When nothing played, the audio chain
