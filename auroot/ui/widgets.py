@@ -5,7 +5,7 @@ import gi
 gi.require_version("Gsk", "4.0")
 from gi.repository import GLib, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
-from .. import engine as eng  # noqa: E402
+from .. import core as eng  # noqa: E402
 from .icons import KIND_ICON, LineIcon  # noqa: E402
 
 KIND_NAME = {"bluetooth": "Bluetooth", "usb": "USB", "jack": "Wired"}
@@ -184,7 +184,7 @@ class DeviceRow(Gtk.Box):
         top.append(text)
         top.append(self.chip)
         if mode == "offline":
-            if device["kind"] == "bluetooth":
+            if device["kind"] == "bluetooth" and win.engine.CAN_CONNECT:
                 self.action = text_button("Connect")
                 self.action.set_valign(Gtk.Align.CENTER)
                 self.action.connect("clicked", lambda *_: win.connect_device(self.device))

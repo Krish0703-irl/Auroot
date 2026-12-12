@@ -2,8 +2,8 @@
 
 Presentation only. Every change to audio goes through self.engine.
 """
+import os
 import signal
-import subprocess
 
 import gi
 
@@ -14,10 +14,11 @@ try:
     from gi.repository import GLibUnix  # noqa: E402
     signal_add = GLibUnix.signal_add
 except ImportError:
-    signal_add = GLib.unix_signal_add
+    signal_add = getattr(GLib, "unix_signal_add", None)  # not available on Windows
 
 from .. import APP_ID, __version__  # noqa: E402
-from .. import engine as eng  # noqa: E402
+from .. import core as eng  # noqa: E402
+from .. import platform  # noqa: E402
 from . import theme  # noqa: E402
 from .icons import LineIcon  # noqa: E402
 from .widgets import (Banner, Clamp, DelayRow, DeviceRow, SectionHeader, StatusDot,  # noqa: E402
@@ -113,6 +114,8 @@ class AurootWindow(Gtk.ApplicationWindow):
         content.append(label("Pick the headphones that should play your computer's sound. "
                              "Auroot keeps every one of them in time.",
                              ("lede",), wrap=True, margin_top=10, margin_bottom=30))
+        self.setup_box = self.build_setup()
+        content.append(self.setup_box)
         self.select_header = SectionHeader("Headphones")
         content.append(self.select_header)
         self.select_list = vbox(css=("device-list",))
@@ -150,6 +153,25 @@ class AurootWindow(Gtk.ApplicationWindow):
         bar.append(self.start_btn)
         page.append(self.footer(bar))
         return page
+
+    def build_setup(self):
+        """Shown when something must be installed before listening (VB-CABLE on Windows)."""
+        b = vbox(spacing=6, css=("banner",), margin_bottom=26)
+        self.setup_title = label("", ("setting-label",))
+        self.setup_text = label("", ("caption",), wrap=True)
+        self.setup_link = text_button("", icon="plus")
+        self.setup_link.set_halign(Gtk.Align.START)
+        self.setup_link.set_margin_top(8)
+        self.setup_link.connect("clicked", lambda *_: self.open_setup_link())
+        b.append(self.setup_title)
+        b.append(self.setup_text)
+        b.append(self.setup_link)
+        return b
+
+    def open_setup_link(self):
+        problem = self.engine.setup_problem()
+        if problem:
+            Gtk.UriLauncher.new(problem[3]).launch(self, None, None, None)
 
     def build_empty(self):
         e = vbox(spacing=8, css=("empty",))
@@ -329,6 +351,9 @@ class AurootWindow(Gtk.ApplicationWindow):
     def start_listening(self):
         if not self.engine.start():
             self.refresh_ui()
+            error = getattr(self.engine, "last_error", None)
+            if error:
+                self.summary_title.set_text(error)
             return
         self.started_at = GLib.get_monotonic_time()
         self.show_page("live")
@@ -373,13 +398,10 @@ class AurootWindow(Gtk.ApplicationWindow):
         self.refresh_ui()
 
     def open_bluetooth_settings(self):
-        for cmd in (["gnome-control-center", "bluetooth"], ["blueman-manager"]):
-            try:
-                subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 start_new_session=True)
-                return
-            except OSError:
-                continue
+        try:
+            platform.open_bluetooth_settings()
+        except OSError as e:
+            self.engine.log(f"could not open Bluetooth settings: {e}")
 
     def on_diag_toggle(self, btn):
         show = not self.diag_reveal.get_reveal_child()
@@ -445,11 +467,19 @@ class AurootWindow(Gtk.ApplicationWindow):
         self.empty.set_visible(not devices)
         self.more_hint.set_visible(bool(devices))
         self.select_header.meta.set_text(f"{len(connected)} CONNECTED" if devices else "")
+        problem = e.setup_problem()
+        self.setup_box.set_visible(bool(problem))
+        if problem:
+            self.setup_title.set_text(problem[0])
+            self.setup_text.set_text(problem[1])
+            self.setup_link.get_child().get_last_child().set_text(problem[2])
         chosen = e.selected_sinks()
         for i, lab in enumerate(self.step_labels):
             done = (i == 0 and connected) or (i == 1 and chosen)
             lab.set_opacity(1.0 if done or i == (2 if chosen else 1 if connected else 0) else 0.55)
-        if chosen:
+        if problem:
+            self.summary_title.set_text(problem[0])
+        elif chosen:
             self.summary_title.set_text(f"{plural(len(chosen), 'headphone')} selected")
         elif connected:
             self.summary_title.set_text("Select at least one headphone")
@@ -544,14 +574,17 @@ class AurootWindow(Gtk.ApplicationWindow):
             row.append(LineIcon("bluetooth", 16))
             txt = vbox(spacing=2, hexpand=True)
             txt.append(label(d["title"], ("setting-label",), ellipsize=Pango.EllipsizeMode.END))
-            txt.append(label(f"CODEC {d['codec'].upper() or '—'}", ("mono",)))
+            if d.get("codec"):
+                txt.append(label(f"CODEC {d['codec'].upper()}", ("mono",)))
             row.append(txt)
-            r = text_button("Restart audio", ("flat",), icon="restart")
-            r.connect("clicked", lambda _b, dev=d: self.restart_device(dev))
-            dis = text_button("Disconnect", ("flat",), icon="power")
-            dis.connect("clicked", lambda _b, dev=d: self.disconnect_device(dev))
-            row.append(r)
-            row.append(dis)
+            if e.CAN_RESTART:
+                r = text_button("Restart audio", ("flat",), icon="restart")
+                r.connect("clicked", lambda _b, dev=d: self.restart_device(dev))
+                row.append(r)
+            if e.CAN_DISCONNECT:
+                dis = text_button("Disconnect", ("flat",), icon="power")
+                dis.connect("clicked", lambda _b, dev=d: self.disconnect_device(dev))
+                row.append(dis)
             self.bt_panel.append(row)
         if not bts:
             self.bt_panel.append(label("No Bluetooth headphones connected.", ("caption",),
@@ -606,8 +639,25 @@ class AurootApp(Gtk.Application):
         self.win.present()
         GLib.timeout_add(REFRESH_MS, self.win.tick)
         GLib.timeout_add(1000, self.on_second)
-        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal_add(GLib.PRIORITY_DEFAULT, sig, self.on_signal)
+        if signal_add is not None:
+            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                signal_add(GLib.PRIORITY_DEFAULT, sig, self.on_signal)
+        if os.environ.get("AUROOT_SMOKE_TEST"):  # used by the automated builds
+            GLib.timeout_add(3000, self.smoke_report)
+
+    def smoke_report(self):
+        e = self.win.engine
+        lines = [f"AUROOT SMOKE OK engine={type(e).__name__} devices={len(e.devices())} "
+                 f"setup_problem={bool(e.setup_problem())} css_errors={len(self.css_errors)}"]
+        lines += ["  " + line for line in e.diagnostics]
+        target = os.environ["AUROOT_SMOKE_TEST"]
+        if target == "1":
+            print("\n".join(lines), flush=True)
+        else:  # a file path: windowed builds have no console
+            with open(target, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+        self.win.close()
+        return False
 
     def on_second(self):
         if self.win and self.win.engine.active:
@@ -622,4 +672,4 @@ class AurootApp(Gtk.Application):
 
 
 def main():
-    return AurootApp(eng.Engine).run(None)
+    return AurootApp(platform.create_engine).run(None)

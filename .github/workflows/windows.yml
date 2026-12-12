@@ -1,0 +1,88 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main, windows-support]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GVSBUILD: "2026.10.0"   # GTK 4 + PyGObject for Windows, from github.com/wingtk/gvsbuild
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download GTK 4
+        run: |
+          $url = "https://github.com/wingtk/gvsbuild/releases/download/$env:GVSBUILD/GTK4_Gvsbuild_$($env:GVSBUILD)_x64.zip"
+          Invoke-WebRequest $url -OutFile gtk.zip
+          Expand-Archive gtk.zip -DestinationPath C:\gtk
+          "C:\gtk\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "GI_TYPELIB_PATH=C:\gtk\lib\girepository-1.0" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "XDG_DATA_DIRS=C:\gtk\share" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # The PyGObject wheel is built for one Python version; use that one.
+          $wheel = (Get-ChildItem C:\gtk\wheels\PyGObject*.whl | Select-Object -First 1).Name
+          Write-Host "PyGObject wheel: $wheel"
+          if ($wheel -match '-cp(\d)(\d+)-') { "PYVER=$($Matches[1]).$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
+          else { throw "Could not read the Python version from $wheel" }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYVER }}
+          allow-prereleases: true
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --force-reinstall (Resolve-Path C:\gtk\wheels\pycairo*.whl)
+          pip install --force-reinstall (Resolve-Path C:\gtk\wheels\PyGObject*.whl)
+          pip install -r packaging/windows/requirements.txt pyinstaller
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Smoke test (source)
+        run: |
+          $env:AUROOT_SMOKE_TEST = "$PWD\smoke-source.txt"
+          $p = Start-Process python -ArgumentList "-m", "auroot" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Auroot did not finish its smoke test" }
+          Get-Content smoke-source.txt
+          if (-not (Select-String -Path smoke-source.txt -Pattern "AUROOT SMOKE OK engine=WindowsEngine" -Quiet)) { throw "smoke test failed" }
+
+      - name: Build Auroot.exe
+        run: pyinstaller --noconfirm packaging/windows/auroot.spec
+
+      - name: Smoke test (built app)
+        run: |
+          $env:AUROOT_SMOKE_TEST = "$PWD\smoke-exe.txt"
+          $p = Start-Process dist\Auroot\Auroot.exe -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Auroot.exe did not finish its smoke test" }
+          Get-Content smoke-exe.txt
+          if (-not (Select-String -Path smoke-exe.txt -Pattern "AUROOT SMOKE OK" -Quiet)) { throw "smoke test failed" }
+
+      - name: Package
+        run: |
+          Copy-Item LICENSE, README.md dist\Auroot\
+          Copy-Item packaging\windows\README-Windows.txt dist\Auroot\
+          Compress-Archive -Path dist\Auroot -DestinationPath Auroot-windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Auroot-windows-x64
+          path: Auroot-windows-x64.zip
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$env:GITHUB_REF_NAME" Auroot-windows-x64.zip --clobber

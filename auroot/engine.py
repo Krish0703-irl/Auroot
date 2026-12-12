@@ -7,27 +7,15 @@ A listening session works like this:
   * every tick re-reads the graph and repairs whatever went missing.
 Outside a session nothing is changed; the engine only watches which headphones exist.
 """
-import collections
 import subprocess
 import time
 
 from gi.repository import GLib
 
 from . import config as cfgmod
+from .core import (CONNECTING, FAILING, FAILING_AFTER, LINK_GRACE_S, MAX_DELAY_MS,  # noqa: F401
+                   PLAYING, RECONNECTING, RETRY_WINDOW_S, STANDBY, WAITING, BaseEngine)
 from .pipewire import (HUB_NAME, LOOPBACK_PREFIX, PipeWireState, loopback_tag, run, spawn)
-
-MAX_DELAY_MS = 500
-LINK_GRACE_S = 4      # how long a new device link may take before it is retried
-RETRY_WINDOW_S = 30   # repairs within this window count towards "trying again"
-FAILING_AFTER = 3     # this many repairs in the window means a device keeps failing
-
-# Device statuses shown to the user.
-STANDBY = "standby"            # not part of a session (or not selected)
-CONNECTING = "connecting"      # loopback started, not linked yet
-PLAYING = "playing"            # loopback linked to the device: audio is really going out
-RECONNECTING = "reconnecting"  # was repaired recently
-FAILING = "failing"            # keeps failing; still retrying
-WAITING = "waiting"            # selected but currently disconnected
 
 
 class Loopback:
@@ -35,106 +23,21 @@ class Loopback:
         self.proc, self.delay, self.sink_id, self.started = proc, delay, sink_id, started
 
 
-class Engine:
+class Engine(BaseEngine):
+    """Linux engine: PipeWire virtual output plus one pw-loopback per headphone."""
+    CAN_CONNECT = CAN_DISCONNECT = CAN_RESTART = True
+
     def __init__(self, config=None, save=cfgmod.save, state_factory=PipeWireState,
                  clock=time.monotonic):
-        self.config = config if config is not None else cfgmod.load()
-        self._save = save
+        super().__init__(config, save, clock)
         self._state_factory = state_factory
-        self._clock = clock
         self.state = state_factory(objs=[], default_id=None)
-        self.active = False
         self.hub = None
         self.prev_default = None
         self.loopbacks = {}   # sink name -> Loopback
-        self.repairs = {}     # device key -> [times]
         self.moved = set()    # app stream ids redirected to Auroot
-        self.session_keys = set()  # devices that have been part of the current session
-        self.diagnostics = collections.deque(maxlen=300)
 
-    # --- bookkeeping -----------------------------------------------------
-    def log(self, message):
-        self.diagnostics.append(time.strftime("%H:%M:%S ") + message)
-
-    def save(self):
-        self._save(self.config)
-
-    def remember(self, st):
-        known = self.config["known"]
-        changed = False
-        for s in st.sinks.values():
-            entry = {"label": s["label"], "kind": s["kind"], "address": s["address"]}
-            if known.get(s["key"]) != entry:
-                if s["key"] not in known:
-                    self.log(f"new device {s['label']} ({s['kind']}, {s['name']})")
-                known[s["key"]] = entry
-                changed = True
-        if changed:
-            self.save()
-
-    def is_selected(self, key):
-        return key not in self.config["deselected"]
-
-    def connected(self):
-        """Connected headphones, by device key."""
-        return {s["key"]: s for s in self.state.sinks.values()}
-
-    def selected_sinks(self):
-        return [s for s in self.state.sinks.values() if self.is_selected(s["key"])]
-
-    def can_start(self):
-        return bool(self.selected_sinks())
-
-    def devices(self):
-        """Every headphone to show: connected ones first, then remembered ones."""
-        live = self.connected()
-        rows = []
-        for key, s in live.items():
-            rows.append(dict(s, connected=True))
-        for key, k in self.config["known"].items():
-            if key not in live:
-                rows.append({"key": key, "label": k.get("label", key), "kind": k.get("kind", ""),
-                             "address": k.get("address", ""), "connected": False,
-                             "latency": 0, "codec": "", "volume": 1.0, "muted": False})
-        labels = collections.Counter(r["label"] for r in rows)
-        for r in rows:
-            r["title"] = r["label"]
-            if labels[r["label"]] > 1 and r["address"]:
-                r["title"] = f"{r['label']} ·{r['address'][-5:]}"
-        return rows
-
-    # --- user actions ----------------------------------------------------
-    def set_selected(self, key, on):
-        des = self.config["deselected"]
-        if on and key in des:
-            des.remove(key)
-        elif not on and key not in des:
-            des.append(key)
-        self.save()
-        if self.active:
-            self.tick()
-
-    def set_auto(self, on):
-        self.config["auto"] = bool(on)
-        self.save()
-        if self.active:
-            self.tick()
-
-    def set_delay(self, key, ms):
-        if self.config["auto"]:  # keep the other devices where auto sync put them
-            live = self.connected()
-            for k, d in self.delays_by_key().items():
-                if k in live:
-                    self.config["delays"][k] = d
-        self.config["delays"][key] = int(max(0, min(MAX_DELAY_MS, ms)))
-        self.config["auto"] = False
-        self.save()
-        if self.active:
-            self.tick()
-
-    def delay_for(self, key):
-        return self.delays_by_key().get(key, self.config["delays"].get(key, 0))
-
+    # --- device actions ----------------------------------------------------
     @staticmethod
     def set_volume(sink_id, fraction):
         run("wpctl", "set-volume", str(sink_id), f"{max(0.0, min(1.0, fraction)):.2f}")
@@ -166,13 +69,6 @@ class Engine:
         if address:
             self.log(f"bluetoothctl connect {address}")
             spawn("bluetoothctl", "connect", address)
-
-    def forget(self, key):
-        for section in ("known", "delays"):
-            self.config[section].pop(key, None)
-        if key in self.config["deselected"]:
-            self.config["deselected"].remove(key)
-        self.save()
 
     # --- session ---------------------------------------------------------
     def start(self):
@@ -232,20 +128,6 @@ class Engine:
         for lid, o, i in st.links:
             if o in monitors and i in inputs:
                 run("pw-link", "-d", str(lid))
-
-    def delays(self, sinks=None):
-        """Delay in ms for each selected, connected headphone (by node name)."""
-        sinks = self.state.sinks if sinks is None else sinks
-        active = [s for s in sinks.values() if self.is_selected(s["key"])]
-        if self.config["auto"]:
-            slowest = max((s["latency"] for s in active), default=0)
-            return {s["name"]: min(MAX_DELAY_MS, slowest - s["latency"]) for s in active}
-        return {s["name"]: self.config["delays"].get(s["key"], 0) for s in active}
-
-    def delays_by_key(self):
-        by_name = self.delays()
-        return {s["key"]: by_name[s["name"]] for s in self.state.sinks.values()
-                if s["name"] in by_name}
 
     def tick(self):
         """Re-read the graph; during a session, repair and update the routing."""
@@ -325,13 +207,6 @@ class Engine:
                   f"node.description=\"Auroot out ({sink['label']})\"",
         )
 
-    # --- status for the interface ----------------------------------------
-    def recent_repairs(self, key):
-        now = self._clock()
-        times = [t for t in self.repairs.get(key, []) if now - t < RETRY_WINDOW_S]
-        self.repairs[key] = times
-        return len(times)
-
     def status(self, device):
         """What a device is really doing. PLAYING only when its audio path is linked."""
         if not self.active or not self.is_selected(device["key"]):
@@ -348,15 +223,3 @@ class Engine:
             return FAILING
         return RECONNECTING if repairs else CONNECTING
 
-    def sync_status(self):
-        """'in_sync', 'syncing', 'manual', 'estimated' or None outside a session."""
-        if not self.active:
-            return None
-        if not self.config["auto"]:
-            return "manual"
-        chosen = self.selected_sinks()
-        if any(s["kind"] == "bluetooth" and not s["latency"] for s in chosen):
-            return "estimated"
-        if chosen and all(self.status(dict(s, connected=True)) == PLAYING for s in chosen):
-            return "in_sync"
-        return "syncing"

@@ -1,12 +1,16 @@
-"""Settings saved between sessions in ~/.config/auroot.json."""
+"""Settings saved between sessions: ~/.config/auroot.json, or %APPDATA%\\Auroot on Windows."""
 import json
 import os
 
-PATH = os.path.expanduser("~/.config/auroot.json")
-# Earlier names of this app, read when the current file does not exist yet.
-OLD_PATHS = [os.path.expanduser("~/.config/audiroot.json"),
-             os.path.expanduser("~/.config/auditree.json"),
-             os.path.expanduser("~/.config/bt-multi-audio.json")]
+if os.name == "nt":
+    PATH = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "Auroot", "auroot.json")
+    OLD_PATHS = []
+else:
+    PATH = os.path.expanduser("~/.config/auroot.json")
+    # Earlier names of this app, read when the current file does not exist yet.
+    OLD_PATHS = [os.path.expanduser("~/.config/audiroot.json"),
+                 os.path.expanduser("~/.config/auditree.json"),
+                 os.path.expanduser("~/.config/bt-multi-audio.json")]
 
 DEFAULTS = {
     "auto": True,       # Auto sync on
@@ -40,6 +44,7 @@ def load(path=PATH, fallbacks=None):
 
 def save(cfg, path=PATH):
     try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
             json.dump(cfg, f, indent=2)
