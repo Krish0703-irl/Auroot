@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/auroot.svg" width="96" alt="Auroot logo">
+  <img src="assets/icons/hicolor/scalable/apps/io.github.krish0703_irl.Auroot.svg" width="96" alt="Auroot logo">
 </p>
 
 <h1 align="center">Auroot</h1>
@@ -138,7 +138,7 @@ auroot/engine.py       audio engine: sessions, routing, sync, repair, status
 auroot/pipewire.py     read-only view of the PipeWire graph
 auroot/config.py       settings (~/.config/auroot.json)
 auroot/ui/             GTK 4 interface: window, components, icons, theme
-assets/                app icon and bundled fonts
+assets/                app icons (hicolor theme) and bundled fonts
 docs/                  architecture notes and screenshots
 tests/                 unit tests (no audio hardware needed)
 ```

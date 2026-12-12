@@ -70,6 +70,12 @@ def load_fonts():
             pass  # fall back to system fonts
 
 
+def install_icons():
+    """Let the window find the app icon even when Auroot runs uninstalled."""
+    Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(
+        os.path.join(ASSETS, "icons"))
+
+
 def _vars(theme):
     return "\n".join(f"  --{k}: {v};" for k, v in {**TOKENS[theme], **SCALE}.items())
 

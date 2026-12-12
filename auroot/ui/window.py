@@ -585,6 +585,8 @@ class AurootApp(Gtk.Application):
     def do_startup(self):
         Gtk.Application.do_startup(self)
         theme.load_fonts()
+        theme.install_icons()
+        Gtk.Window.set_default_icon_name(APP_ID)
         errors = theme.install_css()
         settings = Gtk.Settings.get_default()
         if settings:

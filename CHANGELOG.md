@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **App icon everywhere**: a full icon set (16–512 px and SVG) is installed into your icon
+  theme, and the app now uses the ID `io.github.krish0703_irl.Auroot`, so the menu, dock,
+  app switcher and window all show Auroot's icon instead of a generic one.
+- `install.sh` names the launcher after the app ID, adds search keywords, and cleans up
+  launchers and icons from older installs; `--uninstall` removes all installed icons.
+
 ## 1.0.0 — First release
 
 Auroot plays your computer's sound on several headphones at once, in sync.
