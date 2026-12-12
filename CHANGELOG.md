@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed (Linux)
+- **Bluetooth headphones going silent after a while.** When nothing played, the audio chain
+  went idle and Bluetooth headphones released their audio link; some didn't play again when
+  it was re-opened. While listening, Auroot now keeps the chain running so the link stays up.
+- **Normal audio after closing Auroot.** Stopping used to pin the system's default output to
+  whatever played before (often the laptop speakers), so headphones connected later no
+  longer took over. Auroot now restores the exact choice that existed before (or none), and
+  clears a pin left behind by an earlier session that didn't end cleanly.
+
 ## 1.1.0 — Auroot on Windows
 
 - **Windows version**: Auroot runs on Windows 10/11. It uses the free VB-CABLE

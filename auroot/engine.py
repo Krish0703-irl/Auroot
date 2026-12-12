@@ -7,6 +7,8 @@ A listening session works like this:
   * every tick re-reads the graph and repairs whatever went missing.
 Outside a session nothing is changed; the engine only watches which headphones exist.
 """
+import json
+import re
 import subprocess
 import time
 
@@ -34,6 +36,8 @@ class Engine(BaseEngine):
         self.state = state_factory(objs=[], default_id=None)
         self.hub = None
         self.prev_default = None
+        self.prev_configured = None   # the default output the user had chosen, if any
+        self.checked_leftover = False
         self.loopbacks = {}   # sink name -> Loopback
         self.moved = set()    # app stream ids redirected to Auroot
 
@@ -79,6 +83,8 @@ class Engine(BaseEngine):
             return False
         st = self.state
         self.prev_default = st.default_id if st.default_id != st.hub_id else None
+        configured = self.configured_sink()
+        self.prev_configured = configured if configured != HUB_NAME else None
         self.remove_old_links(st)
         self.start_hub()
         self.active = True
@@ -103,10 +109,43 @@ class Engine(BaseEngine):
                 self.hub.kill()
         self.hub = None
         if self.active:
-            if self.prev_default is not None:
-                run("wpctl", "set-default", str(self.prev_default))
-            self.log(f"session stopped; restored default output id {self.prev_default}")
+            # Put back exactly what was chosen before (or nothing), so the system goes on
+            # picking outputs as usual: new headphones take over, speakers otherwise.
+            self.set_configured_sink(self.prev_configured)
+            self.log(f"session stopped; default output choice restored to "
+                     f"{self.prev_configured or 'automatic'}")
         self.active = False
+
+    # --- the system's chosen default output ----------------------------------
+    CONFIGURED_KEY = "default.configured.audio.sink"
+
+    @classmethod
+    def configured_sink(cls):
+        """The default output the user chose (WirePlumber remembers it), or None."""
+        out = run("pw-metadata", "0", cls.CONFIGURED_KEY)
+        match = re.search(r"value:'(.*?)' type:", out)
+        if match:
+            try:
+                return json.loads(match.group(1)).get("name")
+            except (ValueError, AttributeError):
+                pass
+        return None
+
+    @classmethod
+    def set_configured_sink(cls, name):
+        if name:
+            run("pw-metadata", "0", cls.CONFIGURED_KEY, json.dumps({"name": name}),
+                "Spa:String:JSON")
+        else:
+            run("pw-metadata", "-d", "0", cls.CONFIGURED_KEY)
+
+    def clear_leftover_default(self, st):
+        """An earlier session that didn't end cleanly may have left Auroot as the chosen
+        default; with Auroot gone that pins sound to a fallback. Hand the choice back."""
+        self.checked_leftover = True
+        if st.hub_id is None and self.configured_sink() == HUB_NAME:
+            self.set_configured_sink(None)
+            self.log("cleared a default output left by an earlier session")
 
     def start_hub(self):
         # pw-cli owns the virtual output; it disappears as soon as pw-cli exits.
@@ -115,7 +154,10 @@ class Engine(BaseEngine):
             "create-node adapter { factory.name=support.null-audio-sink "
             f"node.name={HUB_NAME} node.description=\"Auroot\" "
             "media.class=Audio/Sink audio.position=[FL FR] monitor.channel-volumes=true "
-            "priority.session=3000 priority.driver=3000 object.linger=false }\n")
+            "priority.session=3000 priority.driver=3000 object.linger=false "
+            # Keep running while silent: if the chain idles, Bluetooth headphones drop
+            # their audio link and some don't play again when it is re-opened.
+            "node.always-process=true session.suspend-timeout-seconds=0 }\n")
         self.hub.stdin.flush()
         self.log(f"virtual output {HUB_NAME} requested (pw-cli pid {self.hub.pid})")
 
@@ -134,6 +176,8 @@ class Engine(BaseEngine):
         st = self.state = self._state_factory()
         self.remember(st)
         if not self.active:
+            if not self.checked_leftover:
+                self.clear_leftover_default(st)
             return
         if self.hub is None or self.hub.poll() is not None:
             self.log("virtual output process exited; starting it again")
@@ -201,7 +245,7 @@ class Engine(BaseEngine):
         return spawn(
             "pw-loopback", "-n", f"{LOOPBACK_PREFIX}{tag}", "-d", f"{delay_ms / 1000:.3f}",
             "-C", HUB_NAME, "-P", sink["name"],
-            "-i", "stream.capture.sink=true node.passive=true node.dont-reconnect=true "
+            "-i", "stream.capture.sink=true node.dont-reconnect=true "
                   f"node.description=\"Auroot in ({sink['label']})\"",
             "-o", "node.dont-reconnect=true "
                   f"node.description=\"Auroot out ({sink['label']})\"",

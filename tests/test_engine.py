@@ -115,7 +115,15 @@ class PatchedProcesses(unittest.TestCase):
     def setUp(self):
         self.commands, self.spawned = [], []
         self._run, self._spawn = eng.run, eng.spawn
-        eng.run = lambda *cmd, **kw: self.commands.append(cmd) or ""
+        self.configured = None  # what `pw-metadata 0 default.configured.audio.sink` reports
+
+        def fake_run(*cmd, **kw):
+            self.commands.append(cmd)
+            if cmd[:2] == ("pw-metadata", "0") and len(cmd) == 3 and self.configured:
+                return (f"update: id:0 key:'{cmd[2]}' value:'{{\"name\":\"{self.configured}\"}}' "
+                        "type:'Spa:String:JSON'")
+            return ""
+        eng.run = fake_run
 
         def fake_spawn(*cmd, **kw):
             p = FakeProc(*cmd)
@@ -207,6 +215,7 @@ class SessionTests(PatchedProcesses):
     def test_nothing_changes_before_start(self):
         e, _ = make_engine(graph)
         e.tick()
+        e.tick()
         self.assertFalse(e.active)
         self.assertEqual(self.spawned, [])
         self.assertEqual(self.commands, [])
@@ -228,8 +237,35 @@ class SessionTests(PatchedProcesses):
         self.assertIn(("wpctl", "set-default", "200"), self.commands)
         e.stop()
         self.assertTrue(all(p.terminated for p in self.spawned))
-        self.assertEqual(self.commands[-1], ("wpctl", "set-default", "104"))
+        # Nothing was chosen before, so the choice is handed back to the system.
+        self.assertEqual(self.commands[-1], ("pw-metadata", "-d", "0", "default.configured.audio.sink"))
         self.assertFalse(e.active)
+
+    def test_stop_restores_the_users_chosen_output(self):
+        self.configured = "alsa_output.usb-Brand_Phones-00.analog-stereo"
+        e, _ = make_engine(graph)
+        e.start()
+        e.stop()
+        self.assertEqual(self.commands[-1], (
+            "pw-metadata", "0", "default.configured.audio.sink",
+            '{"name": "alsa_output.usb-Brand_Phones-00.analog-stereo"}', "Spa:String:JSON"))
+
+    def test_leftover_auroot_default_is_cleared(self):
+        self.configured = HUB_NAME
+        e, _ = make_engine(lambda: graph()[:-1])   # Auroot's output no longer exists
+        e.tick()
+        self.assertIn(("pw-metadata", "-d", "0", "default.configured.audio.sink"), self.commands)
+        e.start()
+        self.assertIsNone(e.prev_configured)       # never "restore" Auroot itself
+
+    def test_session_keeps_bluetooth_links_alive(self):
+        e, _ = make_engine(graph)
+        e.start()
+        hub = self.spawned[0].stdin.getvalue()
+        self.assertIn("node.always-process=true", hub)
+        self.assertIn("session.suspend-timeout-seconds=0", hub)
+        loop = next(p.cmd for p in self.spawned if p.cmd[0] == "pw-loopback")
+        self.assertNotIn("node.passive=true", " ".join(loop))
 
     def test_playing_only_when_linked(self):
         linked = [False]
