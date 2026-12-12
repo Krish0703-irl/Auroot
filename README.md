@@ -13,7 +13,7 @@
   <a href="https://github.com/Krish0703-irl/Auroot/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Krish0703-irl/Auroot?color=C4663A&label=release"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-6C8C6F"></a>
   <img alt="Linux with PipeWire" src="https://img.shields.io/badge/linux-PipeWire-1E1C19">
-  <img alt="Windows 10 and 11 (preview)" src="https://img.shields.io/badge/windows-preview-69645B">
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/windows-10%20%7C%2011-69645B">
   <img alt="GTK 4" src="https://img.shields.io/badge/GTK-4-69645B">
 </p>
 
@@ -87,7 +87,7 @@ Open **Auroot** from your app menu, or run `auroot`.
 
 Nothing is installed system-wide and no root access is needed; the fonts ship inside the app.
 
-### Windows (preview)
+### Windows
 
 Windows has no built-in way to combine outputs, so Auroot uses
 **[VB-CABLE](https://vb-audio.com/Cable/)**, a free virtual audio cable, to collect your
@@ -187,7 +187,7 @@ and a codec picker with a dropout-proof safe mode. See [ROADMAP.md](ROADMAP.md) 
 
 ## Known limits
 
-- Linux with PipeWire, and Windows 10/11 with VB-CABLE (preview). No macOS yet.
+- Linux with PipeWire, and Windows 10/11 with VB-CABLE. No macOS yet.
 - Sync uses the delay each headphone reports. It is close, and the delay slider covers the rest.
 - Many Bluetooth headphones on one radio plus busy Wi-Fi can still cause dropouts.
 - A Bluetooth link that is "connected but silent" looks normal to the computer, so it

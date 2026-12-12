@@ -16,6 +16,10 @@ Status legend: ✅ done · 🔜 next · 💡 planned
 - Light and dark themes, bundled Manrope + DM Mono, line icons, responsive layout
 - Engine / interface split, unit tests, architecture docs
 
+## Done in 1.1 ✅
+- Windows 10/11 version (VB-CABLE capture, per-headphone WASAPI outputs, drift correction)
+- App icon set and proper app ID, so the dock and app switcher show Auroot's icon
+
 ## 1. Sync quality — the core advantage
 - 🔜 **Mic-based sync calibration**: play a click per headphone, hold it to the laptop mic, measure the real delay
 - 💡 **Tap-to-sync**: tap along to a beat on each headphone when there is no usable mic
