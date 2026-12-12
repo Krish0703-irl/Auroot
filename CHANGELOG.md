@@ -1,0 +1,30 @@
+# Changelog
+
+## 1.0.0 — First release
+
+Auroot plays your computer's sound on several headphones at once, in sync.
+
+### Features
+- **Any headphones**: Bluetooth, USB / USB-C and the 3.5 mm jack, in any combination.
+  Laptop speakers and HDMI are never used.
+- **Three-step flow**: Connect → Select → Start Listening. Nothing changes your audio until
+  you press Start Listening, and Stop Listening (or closing the window) restores your
+  previous output.
+- **Auto sync**: reads each headphone's reported delay and holds faster ones back to match
+  the slowest. Switch it on or off right on the home screen; fine-tune each headphone's
+  delay (0–500 ms) in Settings.
+- **Per-headphone volume**, before and during listening.
+- **Live listening screen**: elapsed time, sync state, honest per-headphone status
+  (Playing / Connecting / Reconnecting / Trying again / Disconnected), add or remove
+  headphones mid-session.
+- **Self-repair**: reconnects, codec changes and broken links are repaired within seconds
+  without interrupting the other headphones; apps stuck on one headphone are moved to all.
+- **Plain-language notices** when a headphone drops out or keeps failing.
+- **Remembered headphones** with Connect (Bluetooth) and Forget.
+- **Settings**: Auto sync, delays, Restart audio and Disconnect for Bluetooth, Light/Dark
+  theme, diagnostics log with Copy.
+- **Design**: warm ivory / charcoal / muted orange / sage palette, bundled Manrope and DM Mono,
+  custom line icons, light and dark themes, responsive from 360 px.
+- **No background process**: nothing runs unless the window is open; child processes are
+  tied to the app so nothing is left behind.
+- `install.sh` / `install.sh --uninstall` for a per-user install; unit tests in `tests/`.
